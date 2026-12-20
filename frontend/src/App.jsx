@@ -95,7 +95,8 @@ export default function App() {
   const searchRef = useRef(null)
   const speedTimer = useRef(null)
 
-  const storms = gridData?.storms?.length ?? 0
+  const displayedStorms = (previewSnap ?? gridData)?.storms
+  const storms = displayedStorms?.length ?? 0
   const speed = pendingSpeed ?? gridData?.speed ?? 1
 
   // ── Data ────────────────────────────────────────────────────────────────
@@ -294,7 +295,7 @@ export default function App() {
         : null
 
   const sharedHud = {
-    gridData, status, prefs,
+    gridData: previewSnap ? { ...gridData, storms: displayedStorms } : gridData, status, prefs,
     overlayMode, onOverlayMode: setOverlayMode,
     searchRef, onSearchSelect: handleSearchSelect,
     locations, activeCity, seeding, onSeed: handleSeed,

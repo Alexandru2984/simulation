@@ -87,6 +87,7 @@ function Scene({
   const homeDistanceRef = useRef(HOME_DISTANCE)
   const fittedRef = useRef(false)
   const flyTargetRef = useRef(null)
+  const displayData = previewData ?? gridData
 
   // The canvas is rebuilt when antialiasing changes (graphics quality). Pick
   // up the previous canvas's camera and any flight in progress instead of
@@ -101,13 +102,13 @@ function Scene({
     fittedRef.current = true
   }, [camera, cameraMemory])
   const lastInteractionRef = useRef(0)
-  const stormsRef = useRef(gridData?.storms)
+  const stormsRef = useRef(displayData?.storms)
   const scratch = useMemo(() => ({
     from: new THREE.Vector3(), to: new THREE.Vector3(),
     q: new THREE.Quaternion(), step: new THREE.Quaternion(),
   }), [])
 
-  useEffect(() => { stormsRef.current = gridData?.storms }, [gridData?.storms])
+  useEffect(() => { stormsRef.current = displayData?.storms }, [displayData?.storms])
 
   // Lens follows the viewport; the starting distance is fitted only once so
   // later resizes never undo the user's own zoom.
@@ -224,7 +225,6 @@ function Scene({
     }
   })
 
-  const displayData = previewData ?? gridData
   const effectiveMode = (() => {
     if (!previewData) return overlayMode
     if (overlayMode === 'storm' && !previewData.SP) return 'temp'
@@ -233,8 +233,8 @@ function Scene({
     return overlayMode
   })()
 
-  const temp = weatherData?.temperature ?? 20
-  const simTime = gridData?.simTime ?? 0
+  const temp = previewData?.avgT ?? weatherData?.temperature ?? 20
+  const simTime = displayData?.simTime ?? 0
   const animated = !reducedMotion
 
   return (
@@ -245,14 +245,14 @@ function Scene({
 
       <Suspense fallback={null}>
         <EarthGlobe temperature={temp} simTime={simTime} onGlobeClick={onGlobeClick} onGlobeHover={onGlobeHover} />
-        <CloudLayer gridData={gridData} animate={animated} />
+        <CloudLayer gridData={displayData} animate={animated} />
         <ReadySignal onReady={onReady} />
       </Suspense>
 
       <CountryBorders />
 
-      {animated && <WindParticles gridData={gridData} maxParticles={profile.particles} />}
-      {animated && <RainParticles gridData={gridData} maxParticles={profile.particles} />}
+      {animated && <WindParticles gridData={displayData} maxParticles={profile.particles} />}
+      {animated && <RainParticles gridData={displayData} maxParticles={profile.particles} />}
       <Atmosphere temperature={temp} />
 
       {effectiveMode !== 'wind' && effectiveMode !== 'none' && (
@@ -262,8 +262,8 @@ function Scene({
 
       <IsobarLines gridData={displayData} active={overlayMode === 'pressure'} />
 
-      {gridData?.fronts?.length > 0 && <FrontalLayer fronts={gridData.fronts} />}
-      {animated && <LightningEffect storms={gridData?.storms} />}
+      {displayData?.fronts?.length > 0 && <FrontalLayer fronts={displayData.fronts} />}
+      {animated && <LightningEffect storms={displayData?.storms} />}
 
       <LabelProjector registry={labels} />
 
@@ -417,7 +417,7 @@ export default function WeatherGlobe({
         />
       </Canvas>
       <div className="globe-labels" aria-hidden="true">
-        <StormLabels registry={labels} storms={gridData?.storms} windUnit={prefs?.windUnit} />
+        <StormLabels registry={labels} storms={(previewData ?? gridData)?.storms} windUnit={prefs?.windUnit} />
         <CityPin registry={labels} location={selected} />
       </div>
     </>

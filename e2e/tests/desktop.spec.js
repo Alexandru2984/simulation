@@ -34,6 +34,52 @@ test('a shared link restores the layer', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
+test('time navigator previews complete forecast and history snapshots', async ({ page }) => {
+  const errors = watchErrors(page)
+  await openApp(page, '#lat=44.43&lon=26.10&layer=humidity')
+  await page.locator('.time-tabs').getByRole('button', { name: 'Forecast' }).click()
+  const forecastReady = page.waitForResponse(res => new URL(res.url()).pathname === '/api/grid/forecast')
+  await page.getByRole('button', { name: /Run forecast/ }).click()
+  const forecastResponse = await forecastReady
+  expect(forecastResponse.ok()).toBe(true)
+  const forecast = await forecastResponse.json()
+  expect(forecast).toHaveLength(11)
+  const checkSnapshot = snapshot => {
+    for (const field of ['T', 'P', 'U', 'V', 'H', 'R', 'SP']) {
+      expect(snapshot[field]).toHaveLength(snapshot.rows * snapshot.cols)
+    }
+    expect(Array.isArray(snapshot.storms)).toBe(true)
+    expect(Array.isArray(snapshot.fronts)).toBe(true)
+  }
+  checkSnapshot(forecast[0])
+  await page.getByRole('button', { name: /^Step 0, mean/ }).click()
+  await expect(page.getByRole('button', { name: /Back to live/ })).toBeVisible()
+  await expect(page.locator('.globe-labels .storm-label')).toHaveCount(Math.min(8, forecast[0].storms.length))
+  await expect(page.getByRole('radio', { name: 'Humidity' }).first()).toHaveAttribute('aria-checked', 'true')
+
+  // Two recorded boundaries make the scrubber move to a different snapshot.
+  await expect.poll(async () => {
+    const response = await page.request.get('/api/grid/history?limit=2')
+    return response.ok() ? (await response.json()).length : 0
+  }, { intervals: [1000, 1500], timeout: 15_000 }).toBe(2)
+  await page.locator('.time-tabs').getByRole('button', { name: 'History' }).click()
+  const historyReady = page.waitForResponse(res => new URL(res.url()).pathname === '/api/grid/history')
+  await page.getByRole('button', { name: /Load recent history/ }).click()
+  const historyResponse = await historyReady
+  expect(historyResponse.ok()).toBe(true)
+  const history = await historyResponse.json()
+  checkSnapshot(history[0])
+  const scrubber = page.locator('#history-scrubber')
+  await expect(scrubber).toHaveValue(String(history.length - 1))
+  await scrubber.focus()
+  await scrubber.press('Home')
+  await expect(scrubber).toHaveValue('0')
+  await expect(page.locator('.globe-labels .storm-label')).toHaveCount(Math.min(8, history[0].storms.length))
+  await page.getByRole('button', { name: /Back to live/ }).click()
+  await expect(page.getByRole('button', { name: /Back to live/ })).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 test('clicking the globe compares live observations with the simulation', async ({ page }) => {
   const errors = watchErrors(page)
   await openApp(page, '#lat=44.43&lon=26.10&layer=temp')

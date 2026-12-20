@@ -775,6 +775,29 @@ TEST(history_captures_every_step_boundary_at_high_speed) {
     }
 }
 
+TEST(time_snapshots_match_live_weather_layers) {
+    GridSim& sim = GridSim::instance();
+    sim.resetForTesting();
+    sim.inject(45.0f, 20.0f, GridSim::EventType::CYCLONE, 1.5f);
+    sim.runTestSteps(GridSim::HISTORY_EVERY);
+    const auto live = parseJson(sim.getStateJson());
+    const auto history = parseJson(sim.getHistory(1));
+    const auto forecast = parseJson(sim.getForecast(11));
+    require(history.size() == 1 && forecast.size() == 3, "expected snapshot counts");
+    require(forecast[2]["step"].asInt() == 11, "forecast includes the final partial interval");
+    for (const auto& field : GridCodec::FIELDS) {
+        require(live[field.name].size() == GridSim::SIZE, "live field has one value per cell");
+        require(history[0][field.name] == live[field.name], "history has the same weather layer as live");
+        require(forecast[0][field.name] == live[field.name], "forecast starts at the same weather layer as live");
+        require(forecast[2][field.name].size() == GridSim::SIZE, "forecast retains each weather layer");
+    }
+    for (const char* key : {"storms", "fronts", "avgT", "avgWind", "avgPrecip"}) {
+        require(history[0].isMember(key) && history[0][key] == live[key], "history retains derived weather data");
+        require(forecast[0].isMember(key) && forecast[0][key] == live[key], "forecast retains derived weather data");
+    }
+    require(sim.tick() == GridSim::HISTORY_EVERY, "forecast must not mutate the live grid");
+}
+
 int main() {
     printf("\n=== GridSim Unit Tests ===\n\n");
 
@@ -835,6 +858,7 @@ int main() {
     RUN(injected_cyclone_persists_and_decays);
     RUN(assimilation_respects_wind_limit);
     RUN(history_captures_every_step_boundary_at_high_speed);
+    RUN(time_snapshots_match_live_weather_layers);
 
     printf("\n=== %d passed, %d failed ===\n\n", passed, failed);
     return failed > 0 ? 1 : 0;

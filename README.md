@@ -17,7 +17,7 @@ A full-stack production application combining a **C++ atmospheric simulation eng
 | **Overlays** | Temperature, pressure, humidity, precipitation, wind arrows, storm potential heatmaps |
 | **Storm Tour** | Auto-fly camera to each detected active storm every 8 seconds |
 | **City Search** | Geocoded search with keyboard navigation, fly-to animation, city pin on globe |
-| **Time Navigator** | Forecast (run ahead 100 physics steps) + History replay with play/pause/speed controls |
+| **Time Navigator** | Forecast (run ahead 100 physics steps) + History replay with play/pause/speed controls, complete weather layers and snapshot-specific storm/front visuals |
 | **Live Together** | One shared world: online-viewer count and a live feed of everyone's injections, with fly-to on click |
 | **Sharing** | The URL hash keeps the view (`#lat=44.43&lon=26.10&layer=temp`); share via the native share sheet or clipboard, PNG screenshots |
 | **Mobile** | Phone layout with a compact top bar, a swipeable bottom sheet and floating actions. Desktop and tablet use docked panels. Safe-area aware |

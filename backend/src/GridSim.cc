@@ -6,8 +6,6 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
-#include <sstream>
-#include <iomanip>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -610,6 +608,23 @@ double GridSim::simTime() const {
 }
 
 // ── Forecast ─────────────────────────────────────────────────────────────────
+void GridSim::appendSnapshot(std::string& out, const std::array<Cell, SIZE>& grid,
+                             double simTime, long long step) {
+    // Use the live weather derivation and precision without packing or compressing
+    // a WebSocket payload that the JSON time navigator never consumes.
+    const auto frame = buildFrame(grid, simTime, step, 0, false);
+    out += "{\"step\":" + std::to_string(step) + ",\"simTime\":";
+    GridCodec::appendNumber(out, simTime, 2);
+    out += ",\"rows\":" + std::to_string(ROWS) + ",\"cols\":" + std::to_string(COLS);
+    out += ',';
+    out += frame->stats;
+    out += ",\"storms\":" + frame->storms;
+    out += ",\"fronts\":" + frame->fronts;
+    out += ',';
+    out += frame->arrays;
+    out += '}';
+}
+
 // Runs N physics steps on a deep copy of current state (no sleep, no nudges).
 // Returns JSON array of snapshots, one per 10 steps.
 std::string GridSim::getForecast(int steps) const {
@@ -624,48 +639,20 @@ std::string GridSim::getForecast(int steps) const {
         st = simTime_;
     }
 
-    std::ostringstream os;
-    os << std::fixed << std::setprecision(1);
-    os << "[{\"step\":0,\"simTime\":" << st
-       << ",\"rows\":" << ROWS << ",\"cols\":" << COLS
-       << ",\"T\":[";
-    for (int i = 0; i < SIZE; i++) { os << g[i].T; if (i < SIZE-1) os << ','; }
-    os << "],\"P\":[";
-    for (int i = 0; i < SIZE; i++) { os << g[i].P; if (i < SIZE-1) os << ','; }
-    os << "],\"U\":[";
-    for (int i = 0; i < SIZE; i++) { os << g[i].U; if (i < SIZE-1) os << ','; }
-    os << "],\"V\":[";
-    for (int i = 0; i < SIZE; i++) { os << g[i].V; if (i < SIZE-1) os << ','; }
-    os << "],\"H\":[";
-    for (int i = 0; i < SIZE; i++) { os << g[i].H; if (i < SIZE-1) os << ','; }
-    os << "],\"R\":[";
-    for (int i = 0; i < SIZE; i++) { os << g[i].R; if (i < SIZE-1) os << ','; }
-    os << "]}";
+    std::string out = "[";
+    appendSnapshot(out, g, st, 0);
 
     for (int s = 1; s <= steps; s++) {
         g   = physicsStep(g, st, DT);
         st += static_cast<double>(DT);
 
         if (s % 10 == 0 || s == steps) {
-            os << ",{\"step\":" << s << ",\"simTime\":" << st
-               << ",\"rows\":" << ROWS << ",\"cols\":" << COLS
-               << ",\"T\":[";
-            for (int i = 0; i < SIZE; i++) { os << g[i].T; if (i < SIZE-1) os << ','; }
-            os << "],\"P\":[";
-            for (int i = 0; i < SIZE; i++) { os << g[i].P; if (i < SIZE-1) os << ','; }
-            os << "],\"U\":[";
-            for (int i = 0; i < SIZE; i++) { os << g[i].U; if (i < SIZE-1) os << ','; }
-            os << "],\"V\":[";
-            for (int i = 0; i < SIZE; i++) { os << g[i].V; if (i < SIZE-1) os << ','; }
-            os << "],\"H\":[";
-            for (int i = 0; i < SIZE; i++) { os << g[i].H; if (i < SIZE-1) os << ','; }
-            os << "],\"R\":[";
-            for (int i = 0; i < SIZE; i++) { os << g[i].R; if (i < SIZE-1) os << ','; }
-            os << "]}";
+            out += ',';
+            appendSnapshot(out, g, st, s);
         }
     }
-    os << "]";
-    return os.str();
+    out += ']';
+    return out;
 }
 
 // ── History retrieval ─────────────────────────────────────────────────────────
@@ -689,33 +676,20 @@ std::string GridSim::getHistory(int limit) const {
     const auto snaps = copyHistory(limit);
     if (snaps.empty()) return "[]";
 
-    std::ostringstream os;
-    os << std::fixed << std::setprecision(1);
-    os << '[';
+    std::string out = "[";
     for (std::size_t n = 0; n < snaps.size(); n++) {
         const Snapshot& snap = snaps[n];
-        if (n > 0) os << ',';
-        os << "{\"step\":" << snap.step
-           << ",\"simTime\":" << snap.simTime
-           << ",\"rows\":" << ROWS << ",\"cols\":" << COLS
-           << ",\"T\":[";
-        for (int k = 0; k < SIZE; k++) { os << snap.grid[k].T; if (k<SIZE-1) os<<','; }
-        os << "],\"U\":[";
-        for (int k = 0; k < SIZE; k++) { os << snap.grid[k].U; if (k<SIZE-1) os<<','; }
-        os << "],\"V\":[";
-        for (int k = 0; k < SIZE; k++) { os << snap.grid[k].V; if (k<SIZE-1) os<<','; }
-        os << "],\"P\":[";
-        for (int k = 0; k < SIZE; k++) { os << snap.grid[k].P; if (k<SIZE-1) os<<','; }
-        os << "]}";
+        if (n > 0) out += ',';
+        appendSnapshot(out, snap.grid, snap.simTime, snap.step);
     }
-    os << ']';
-    return os.str();
+    out += ']';
+    return out;
 }
 
 // ── Derived frame (stats, detection, serialized arrays) ───────────────────────
 std::shared_ptr<GridFrame> GridSim::buildFrame(const std::array<Cell, SIZE>& g,
                                                double simTime, long long tick,
-                                               std::uint64_t version) {
+                                               std::uint64_t version, bool includeBinary) {
     auto frame = std::make_shared<GridFrame>();
     frame->version = version;
     frame->tick    = tick;
@@ -847,7 +821,9 @@ std::shared_ptr<GridFrame> GridSim::buildFrame(const std::array<Cell, SIZE>& g,
         default: return sp[i];
         }
     };
-    frame->packed.resize(static_cast<std::size_t>(GridCodec::FIELD_COUNT) * SIZE);
+    if (includeBinary) {
+        frame->packed.resize(static_cast<std::size_t>(GridCodec::FIELD_COUNT) * SIZE);
+    }
     std::string& arrays = frame->arrays;
     arrays.reserve(static_cast<std::size_t>(GridCodec::FIELD_COUNT) * SIZE * 6);
     for (int f = 0; f < GridCodec::FIELD_COUNT; f++) {
@@ -860,12 +836,16 @@ std::shared_ptr<GridFrame> GridSim::buildFrame(const std::array<Cell, SIZE>& g,
             const float v = fieldValue(f, i);
             if (i) arrays += ',';
             GridCodec::appendNumber(arrays, v, field.decimals);
-            frame->packed[static_cast<std::size_t>(f) * SIZE + i] =
-                GridCodec::quantize(v, field);
+            if (includeBinary) {
+                frame->packed[static_cast<std::size_t>(f) * SIZE + i] =
+                    GridCodec::quantize(v, field);
+            }
         }
         arrays += ']';
     }
-    frame->compressed = GridCodec::compressPacked(frame->packed, GridCodec::FIELD_COUNT, ROWS, COLS);
+    if (includeBinary) {
+        frame->compressed = GridCodec::compressPacked(frame->packed, GridCodec::FIELD_COUNT, ROWS, COLS);
+    }
     return frame;
 }
 

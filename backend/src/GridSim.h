@@ -120,7 +120,9 @@ private:
 
     static std::shared_ptr<GridFrame> buildFrame(const std::array<Cell, SIZE>& g,
                                                  double simTime, long long tick,
-                                                 std::uint64_t version);
+                                                 std::uint64_t version, bool includeBinary = true);
+    static void appendSnapshot(std::string& out, const std::array<Cell, SIZE>& grid,
+                               double simTime, long long step);
 
     std::array<Cell, SIZE>  grid_;
     std::array<Nudge, SIZE> nudge_;
