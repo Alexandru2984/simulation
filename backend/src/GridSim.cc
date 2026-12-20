@@ -28,6 +28,14 @@ static constexpr float FRICTION       = 0.08f;  // 1/s linear drag
 // low lives for tens of seconds instead of vanishing within five.
 static constexpr float PRESSURE_RELAX = 0.05f;  // 1/s
 
+static void limitWind(float& u, float& v) {
+    const float speed = std::sqrt(u * u + v * v);
+    if (speed > 70.0f) {
+        u *= 70.0f / speed;
+        v *= 70.0f / speed;
+    }
+}
+
 GridSim& GridSim::instance() {
     static GridSim inst;
     return inst;
@@ -145,8 +153,7 @@ std::array<GridSim::Cell, GridSim::SIZE> GridSim::physicsStep(
             float newU = ( u * cosTurn + v * sinTurn) * damp;
             float newV = (-u * sinTurn + v * cosTurn) * damp;
 
-            float spd = std::sqrt(newU * newU + newV * newV);
-            if (spd > 70.0f) { newU *= 70.0f / spd; newV *= 70.0f / spd; }
+            limitWind(newU, newV);
 
             // 5. Temperature advection (upwind scheme)
             float dT_adv = 0.0f;
@@ -236,6 +243,7 @@ void GridSim::drainNudges() {
         cell.P = std::clamp(cell.P + n.P * RELAX_RATE * 0.5f, 940.0f, 1060.0f);
         cell.U += n.U * RELAX_RATE;
         cell.V += n.V * RELAX_RATE;
+        limitWind(cell.U, cell.V);
         cell.H  = std::clamp(cell.H + n.H * RELAX_RATE, 0.0f, 1.0f);
         n.T      *= (1.0f - RELAX_RATE);
         n.P      *= (1.0f - RELAX_RATE);
@@ -333,8 +341,7 @@ void GridSim::inject(float lat, float lon, EventType type, float intensity) {
             cell.T = std::clamp(cell.T, -80.0f, 60.0f);
             cell.P = std::clamp(cell.P, 940.0f, 1060.0f);
             cell.H = std::clamp(cell.H, 0.0f, 1.0f);
-            const float spd = std::sqrt(cell.U * cell.U + cell.V * cell.V);
-            if (spd > 70.0f) { cell.U *= 70.0f / spd; cell.V *= 70.0f / spd; }
+            limitWind(cell.U, cell.V);
         }
     }
     version_++;

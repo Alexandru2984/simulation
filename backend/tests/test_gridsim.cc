@@ -726,6 +726,22 @@ TEST(injected_cyclone_persists_and_decays) {
     require(maxW < 40.0f, "the cyclone's winds should decay instead of growing");
 }
 
+TEST(assimilation_respects_wind_limit) {
+    GridSim& sim = GridSim::instance();
+    sim.resetForTesting();
+    sim.assimilate(2.5f, 2.5f, 15.0f, 1013.25f, 150.0f, 0.0f, 0.6f);
+    float maxWind = 0.0f;
+    for (int step = 0; step < 300; ++step) {
+        sim.runTestSteps(1);
+        for (const auto& cell : sim.getGrid()) {
+            const float speed = std::hypot(cell.U, cell.V);
+            require(speed <= 70.01f, "assimilated wind must stay within the physical limit");
+            maxWind = std::max(maxWind, speed);
+        }
+    }
+    require(maxWind > 60.0f, "strong observations must still produce strong wind");
+}
+
 int main() {
     printf("\n=== GridSim Unit Tests ===\n\n");
 
@@ -785,6 +801,7 @@ int main() {
     RUN(spin_up_global_temperature_is_earthlike);
     RUN(cyclone_with_calm_eye_is_detected);
     RUN(injected_cyclone_persists_and_decays);
+    RUN(assimilation_respects_wind_limit);
 
     printf("\n=== %d passed, %d failed ===\n\n", passed, failed);
     return failed > 0 ? 1 : 0;
