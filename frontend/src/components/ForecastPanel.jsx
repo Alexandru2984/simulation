@@ -89,8 +89,11 @@ export default function ForecastPanel({ layout, open, onOpenChange, onPreviewSna
     body: JSON.stringify({ steps: 100 }),
   }, data => { setForecast(data); setSelectedForecast(null) }), [request])
 
-  const loadHistory = useCallback(() => request('/api/grid/history?limit=30', undefined,
-    data => { setHistory(data); setHistoryIdx(Math.max(0, data.length - 1)) }), [request])
+  const loadHistory = useCallback(() => {
+    setPlaying(false)
+    return request('/api/grid/history?limit=30', undefined,
+      data => { setHistory(data); setHistoryIdx(Math.max(0, data.length - 1)) })
+  }, [request])
 
   const selectForecast = useCallback((snap, i) => {
     setSelectedForecast(i)
@@ -104,19 +107,21 @@ export default function ForecastPanel({ layout, open, onOpenChange, onPreviewSna
 
   // Auto-play advances playSpeed frames every 200 ms and loops.
   useEffect(() => {
-    if (!playing || !history?.length) return undefined
-    const timer = setInterval(() => {
-      setHistoryIdx(prev => {
-        const next = prev + playSpeed >= history.length ? 0 : prev + playSpeed
-        if (history[next]) onPreviewSnap(history[next])
-        return next
-      })
+    if (!playing || !history?.length || tab !== 'history' || !open || hidden) return undefined
+    const timer = setTimeout(() => {
+      const next = historyIdx + playSpeed >= history.length ? 0 : historyIdx + playSpeed
+      scrub(next)
     }, 200)
-    return () => clearInterval(timer)
-  }, [playing, playSpeed, history, onPreviewSnap])
+    return () => clearTimeout(timer)
+  }, [playing, playSpeed, history, historyIdx, scrub, tab, open, hidden])
 
-  useEffect(() => { if (!open) setPlaying(false) }, [open])
+  useEffect(() => { if (!open || hidden) setPlaying(false) }, [open, hidden])
   useEffect(() => { if (!isPreview) { setSelectedForecast(null); setPlaying(false) } }, [isPreview])
+
+  const selectTab = id => {
+    setTab(id)
+    setPlaying(false)
+  }
 
   const tempDelta = (() => {
     if (!forecast || forecast.length < 2) return null
@@ -130,7 +135,7 @@ export default function ForecastPanel({ layout, open, onOpenChange, onPreviewSna
       <div className="segmented" role="tablist" aria-label={t('time.navigator')} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
         {TABS.map(item => (
           <button key={item.id} type="button" role="tab" className="btn" aria-selected={tab === item.id}
-            onClick={() => setTab(item.id)}>{item.icon} {t(`time.${item.id}`)}</button>
+            onClick={() => selectTab(item.id)}>{item.icon} {t(`time.${item.id}`)}</button>
         ))}
       </div>
 
@@ -245,7 +250,7 @@ export default function ForecastPanel({ layout, open, onOpenChange, onPreviewSna
             aria-pressed={open && tab === item.id}
             onClick={() => {
               if (open && tab === item.id) onOpenChange(false)
-              else { setTab(item.id); onOpenChange(true) }
+              else { selectTab(item.id); onOpenChange(true) }
             }}>
             <span aria-hidden="true">{item.icon}</span> {t(`time.${item.id}`)}
           </button>
