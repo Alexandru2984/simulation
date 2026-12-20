@@ -798,6 +798,52 @@ TEST(time_snapshots_match_live_weather_layers) {
     require(sim.tick() == GridSim::HISTORY_EVERY, "forecast must not mutate the live grid");
 }
 
+TEST(polar_stencils_apply_each_cell_once) {
+    GridSim& sim = GridSim::instance();
+    const int col = 36;
+    for (const int row : {0, GridSim::ROWS - 1}) {
+        const float lat = GridSim::cellLat(row), lon = GridSim::cellLon(col);
+        const int center = GridSim::idx(row, col);
+        sim.resetForTesting();
+        const auto initial = sim.getGrid()[center];
+        sim.inject(lat, lon, GridSim::EventType::CYCLONE, 1.0f);
+        require(std::abs(initial.P - sim.getGrid()[center].P - 28.0f) < 0.01f,
+                "the polar cyclone center must receive one pressure decrement");
+
+        sim.resetForTesting();
+        sim.runTestSteps(1);
+        const float controlTemperature = sim.getGrid()[center].T;
+        sim.resetForTesting();
+        sim.assimilate(lat, lon, initial.T + 5.0f, initial.P, initial.U, initial.V, initial.H);
+        sim.runTestSteps(1);
+        require(std::abs(sim.getGrid()[center].T - controlTemperature - 0.075f) < 0.001f,
+                "a polar observation must nudge the central cell exactly once");
+    }
+}
+
+TEST(antimeridian_endpoints_are_equivalent) {
+    GridSim& sim = GridSim::instance();
+    sim.resetForTesting();
+    sim.inject(2.5f, -180.0f, GridSim::EventType::HEAT_DOME);
+    const auto west = sim.getGrid();
+    sim.resetForTesting();
+    sim.inject(2.5f, 180.0f, GridSim::EventType::HEAT_DOME);
+    const auto east = sim.getGrid();
+    require(std::memcmp(west.data(), east.data(), sizeof(west)) == 0,
+            "both antimeridian longitudes must inject into the same cells");
+
+    sim.resetForTesting();
+    sim.assimilate(2.5f, -180.0f, 20.0f, 1000.0f, 5.0f, 2.0f, 0.7f);
+    sim.runTestSteps(1);
+    const auto observedWest = sim.getGrid();
+    sim.resetForTesting();
+    sim.assimilate(2.5f, 180.0f, 20.0f, 1000.0f, 5.0f, 2.0f, 0.7f);
+    sim.runTestSteps(1);
+    const auto observedEast = sim.getGrid();
+    require(std::memcmp(observedWest.data(), observedEast.data(), sizeof(observedWest)) == 0,
+            "both antimeridian longitudes must assimilate into the same cells");
+}
+
 int main() {
     printf("\n=== GridSim Unit Tests ===\n\n");
 
@@ -859,6 +905,8 @@ int main() {
     RUN(assimilation_respects_wind_limit);
     RUN(history_captures_every_step_boundary_at_high_speed);
     RUN(time_snapshots_match_live_weather_layers);
+    RUN(polar_stencils_apply_each_cell_once);
+    RUN(antimeridian_endpoints_are_equivalent);
 
     printf("\n=== %d passed, %d failed ===\n\n", passed, failed);
     return failed > 0 ? 1 : 0;

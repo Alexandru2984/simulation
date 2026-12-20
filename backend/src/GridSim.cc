@@ -34,6 +34,11 @@ static void limitWind(float& u, float& v) {
     }
 }
 
+static int longitudeColumn(float lon) {
+    // Both endpoints of the antimeridian denote the same grid boundary.
+    return GridSim::wrapC(static_cast<int>(std::floor((static_cast<double>(lon) + 180.0) / 5.0)));
+}
+
 GridSim& GridSim::instance() {
     static GridSim inst;
     return inst;
@@ -211,12 +216,14 @@ void GridSim::step(float dt) {
 void GridSim::assimilate(float lat, float lon,
                           float T, float P, float U, float V, float H) {
     int r0 = std::clamp((int)std::round((lat  - (-87.5f)) / 5.0f), 0, ROWS - 1);
-    int c0 = ((int)std::round((lon - (-177.5f)) / 5.0f) + COLS) % COLS;
+    int c0 = longitudeColumn(lon);
 
     std::lock_guard<std::mutex> lk(mutex_);
     for (int dr = -2; dr <= 2; dr++) {
+        // Clip the stencil at the poles so a boundary cell is visited once.
+        const int r = r0 + dr;
+        if (r < 0 || r >= ROWS) continue;
         for (int dc = -2; dc <= 2; dc++) {
-            int r = clampR(r0 + dr);
             int c = wrapC(c0 + dc);
             float w = std::exp(-(dr*dr + dc*dc) / (2.0f * 2.25f));
             Nudge& n = nudge_[idx(r, c)];
@@ -257,7 +264,7 @@ void GridSim::drainNudges() {
 // ── Event injection ───────────────────────────────────────────────────────────
 void GridSim::inject(float lat, float lon, EventType type, float intensity) {
     int r0 = std::clamp((int)std::round((lat  - (-87.5f)) / 5.0f), 0, ROWS - 1);
-    int c0 = ((int)std::round((lon - (-177.5f)) / 5.0f) + COLS) % COLS;
+    int c0 = longitudeColumn(lon);
     float latCell = cellLat(r0);
 
     // TORNADO uses tighter Gaussian (σ=1 cell); others use σ=2
@@ -266,8 +273,9 @@ void GridSim::inject(float lat, float lon, EventType type, float intensity) {
     std::lock_guard<std::mutex> lk(mutex_);
 
     for (int dr = -3; dr <= 3; dr++) {
+        const int r = r0 + dr;
+        if (r < 0 || r >= ROWS) continue;
         for (int dc = -3; dc <= 3; dc++) {
-            int r = clampR(r0 + dr);
             int c = wrapC(c0 + dc);
             float w      = std::exp(-(dr*dr + dc*dc) / (2.0f * sigma2));
             float r_dist = std::sqrt((float)(dr*dr + dc*dc));
