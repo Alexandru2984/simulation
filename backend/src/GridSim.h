@@ -92,10 +92,6 @@ public:
     // carry the remainder in `accum` (e.g. 0.5x runs a step every other tick).
     static int stepsForTick(float speed, float& accum);
 
-    // True when a loop iteration moved the tick into a new 30-step bucket.
-    static bool shouldRecordHistory(long long tickBefore, long long tickAfter) {
-        return tickAfter / HISTORY_EVERY != tickBefore / HISTORY_EVERY;
-    }
     static constexpr int HISTORY_EVERY = 30;
 
     // Helper geometry — static so physicsStep can use them without an instance
@@ -113,7 +109,7 @@ private:
     void step(float dt);
     void initGrid();
     void drainNudges();
-    void recordHistory();
+    void recordHistoryLocked(); // mutex_ must already be held
     std::vector<Snapshot> copyHistory(int limit) const;  // -1 = all
 
     // Pure physics step — operates on an external grid copy, no member-state side effects.

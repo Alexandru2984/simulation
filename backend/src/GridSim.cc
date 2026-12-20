@@ -203,8 +203,10 @@ void GridSim::step(float dt) {
     grid_ = physicsStep(grid_, simTime_, dt);
     drainNudges();
     simTime_ += dt;
-    tick_++;
+    const auto tick = ++tick_;
     version_++;
+    // Record each physics boundary, including multiple boundaries in a fast tick.
+    if (tick % HISTORY_EVERY == 0) recordHistoryLocked();
 }
 
 // ── Data assimilation ─────────────────────────────────────────────────────────
@@ -553,16 +555,8 @@ void GridSim::loop() {
     while (running_.load()) {
         auto t0 = clock::now();
 
-        const long long before = tick_.load();
         int steps = stepsForTick(speed_.load(), stepAccum_);
         for (int i = 0; i < steps; i++) step(DT);
-
-        // One history snapshot per 30 physics steps (~3 s at 1x). Compare
-        // step buckets instead of testing tick % 30: at fractional speeds the
-        // tick can sit on a multiple of 30 for several loop iterations
-        // (duplicate snapshots), and at speeds that do not divide 30 it can
-        // jump over the multiple entirely (missing snapshots).
-        if (shouldRecordHistory(before, tick_.load())) recordHistory();
 
         auto elapsed = clock::now() - t0;
         auto sleep   = interval - elapsed;
@@ -575,10 +569,7 @@ void GridSim::loop() {
 void GridSim::runTestSteps(int steps) {
     stop();
     setSpeed(1.0f);
-    for (int i = 0; i < steps; i++) {
-        step(DT);
-        if (tick_.load() % 30 == 0) recordHistory();
-    }
+    for (int i = 0; i < steps; i++) step(DT);
 }
 
 void GridSim::resetForTesting() {
@@ -588,21 +579,21 @@ void GridSim::resetForTesting() {
     nudge_.fill(Nudge{});
     simTime_ = 0.0;
     tick_ = 0;
+    stepAccum_ = 0.0f;
     version_++;
+    std::lock_guard<std::mutex> histLock(histMtx_);
+    histHead_ = 0;
+    histCount_ = 0;
 }
 #endif
 
 // ── History ring buffer ───────────────────────────────────────────────────────
-void GridSim::recordHistory() {
-    Snapshot snap;
-    {
-        std::lock_guard<std::mutex> lk(mutex_);
-        snap.step    = tick_.load();
-        snap.simTime = simTime_;
-        snap.grid    = grid_;
-    }
+void GridSim::recordHistoryLocked() {
     std::lock_guard<std::mutex> lk(histMtx_);
-    history_[histHead_] = snap;
+    Snapshot& snap = history_[histHead_];
+    snap.step = tick_.load();
+    snap.simTime = simTime_;
+    snap.grid = grid_;
     histHead_ = (histHead_ + 1) % HISTORY_CAP;
     if (histCount_ < HISTORY_CAP) histCount_++;
 }

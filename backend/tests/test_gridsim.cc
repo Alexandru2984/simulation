@@ -14,9 +14,12 @@
 #include <fstream>
 #include <string>
 #include <algorithm>
+#include <chrono>
 #include <numeric>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
+#include <json/json.h>
 
 // ── Test helpers ──────────────────────────────────────────────────────────────
 
@@ -25,6 +28,15 @@ static std::array<GridSim::Cell, GridSim::SIZE> runSteps(int n) {
     GridSim& sim = GridSim::instance();
     sim.runTestSteps(n);
     return sim.getGrid();
+}
+
+static Json::Value parseJson(const std::string& text) {
+    std::istringstream input(text);
+    Json::CharReaderBuilder builder;
+    Json::Value value;
+    std::string errors;
+    require(Json::parseFromStream(builder, input, &value, &errors), "valid JSON expected");
+    return value;
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -471,17 +483,6 @@ TEST(legacy_history_snapshot_is_readable) {
 
 // ── Frame cache, codec, cadence and event log ────────────────────────────────
 
-TEST(history_cadence_handles_any_speed) {
-    // 0.5x: the tick rests on a multiple of 30 across two iterations.
-    require(GridSim::shouldRecordHistory(29, 30), "crossing into bucket 1 records");
-    require(!GridSim::shouldRecordHistory(30, 30), "resting on 30 must not record twice");
-    // 7x: 28 -> 35 jumps over 30 without ever landing on it.
-    require(GridSim::shouldRecordHistory(28, 35), "jumping over a multiple must record");
-    require(!GridSim::shouldRecordHistory(31, 38), "inside one bucket must not record");
-    // 50x crosses at most one recording per loop iteration.
-    require(GridSim::shouldRecordHistory(100, 150), "large jumps still record");
-}
-
 TEST(frame_is_cached_until_state_changes) {
     GridSim& sim = GridSim::instance();
     const auto a = sim.frame();
@@ -742,6 +743,38 @@ TEST(assimilation_respects_wind_limit) {
     require(maxWind > 60.0f, "strong observations must still produce strong wind");
 }
 
+TEST(history_captures_every_step_boundary_at_high_speed) {
+    GridSim& sim = GridSim::instance();
+    sim.resetForTesting();
+    sim.runTestSteps(29);
+    require(parseJson(sim.getHistory()).empty(), "no snapshot before the first boundary");
+    sim.runTestSteps(1);
+    sim.runTestSteps(0);
+    const auto first = parseJson(sim.getHistory());
+    require(first.size() == 1 && first[0]["step"].asInt64() == GridSim::HISTORY_EVERY,
+            "pausing on a boundary must not duplicate a snapshot");
+
+    sim.resetForTesting();
+    sim.setSpeed(50.0f);
+    sim.start();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+    while (sim.tick() < 150 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    sim.stop();
+    sim.setSpeed(1.0f);
+    require(sim.tick() >= 150, "the fast simulation must advance at least 150 steps");
+
+    const auto history = parseJson(sim.getHistory(5));
+    require(history.isArray() && history.size() == 5, "five recent snapshots expected");
+    const auto latest = sim.tick() / GridSim::HISTORY_EVERY * GridSim::HISTORY_EVERY;
+    for (Json::ArrayIndex i = 0; i < history.size(); ++i) {
+        const auto expected = latest - (4 - static_cast<int>(i)) * GridSim::HISTORY_EVERY;
+        require(history[i]["step"].asInt64() == expected,
+                "even high-speed batches must record each 30-step boundary exactly");
+    }
+}
+
 int main() {
     printf("\n=== GridSim Unit Tests ===\n\n");
 
@@ -785,7 +818,6 @@ int main() {
     RUN(legacy_state_time_advances_past_float_limit);
 
     // Frame cache, codec, cadence and event log
-    RUN(history_cadence_handles_any_speed);
     RUN(frame_is_cached_until_state_changes);
     RUN(inject_respects_physical_bounds);
     RUN(json_numbers_are_compact);
@@ -802,6 +834,7 @@ int main() {
     RUN(cyclone_with_calm_eye_is_detected);
     RUN(injected_cyclone_persists_and_decays);
     RUN(assimilation_respects_wind_limit);
+    RUN(history_captures_every_step_boundary_at_high_speed);
 
     printf("\n=== %d passed, %d failed ===\n\n", passed, failed);
     return failed > 0 ? 1 : 0;
