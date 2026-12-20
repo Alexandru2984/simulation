@@ -86,6 +86,13 @@ std::array<GridSim::Cell, GridSim::SIZE> GridSim::physicsStep(
     constexpr double simDay = 3600.0;
     const float hourAngle0 = static_cast<float>(
         (std::fmod(simTime, simDay) / simDay) * 2.0 * M_PI);
+    // The hour angle is independent of latitude. Reuse its cosine across rows.
+    std::array<float, COLS> solarByColumn;
+    for (int c = 0; c < COLS; c++) {
+        const float lonR = cellLon(c) * (float)M_PI / 180.0f;
+        solarByColumn[c] = std::cos(hourAngle0 + lonR);
+    }
+    const float damp = 1.0f - FRICTION * dt;
 
     for (int r = 0; r < ROWS; r++) {
         float latDeg = cellLat(r);
@@ -96,12 +103,16 @@ std::array<GridSim::Cell, GridSim::SIZE> GridSim::physicsStep(
         float f  = 2.0f * OMEGA * sinLat;   // Coriolis
         float dy = 5.0f * 111000.0f;         // metres per 5° lat
         float dx = dy * std::max(cosLat, 0.05f);
+        float turn = f * CORIOLIS_SCALE * dt;
+        float cosTurn = std::cos(turn), sinTurn = std::sin(turn);
+        // Radiative equilibrium: ~27 °C at the equator, −18 °C at the poles;
+        // with the day-side bonus the global mean settles near 15 °C (the
+        // old −25 °C offset drifted the planet down to ~3 °C).
+        float T_eq = 45.0f * cosLat * cosLat - 18.0f;
+        int rU = clampR(r + 1), rD = clampR(r - 1);
 
         for (int c = 0; c < COLS; c++) {
-            float lonR = cellLon(c) * (float)M_PI / 180.0f;
-
             int i  = idx(r, c);
-            int rU = clampR(r + 1), rD = clampR(r - 1);
             int cR = wrapC(c + 1),  cL = wrapC(c - 1);
 
             const Cell& cur = grid[i];
@@ -111,12 +122,7 @@ std::array<GridSim::Cell, GridSim::SIZE> GridSim::physicsStep(
             const Cell& nW  = grid[idx(r, cL)];
 
             // 1. Solar insolation
-            float ha      = hourAngle0 + lonR;
-            float solar   = cosLat * std::cos(ha);
-            // Radiative equilibrium: ~27 °C at the equator, −18 °C at the poles;
-            // with the day-side bonus the global mean settles near 15 °C (the
-            // old −25 °C offset drifted the planet down to ~3 °C).
-            float T_eq    = 45.0f * cosLat * cosLat - 18.0f;
+            float solar   = cosLat * solarByColumn[c];
             float dT_solar = (T_eq + 18.0f * std::max(0.0f, solar) - cur.T) * 0.003f * dt;
 
             // 2. Thermal diffusion
@@ -136,9 +142,6 @@ std::array<GridSim::Cell, GridSim::SIZE> GridSim::physicsStep(
             float dPdy   = (nN.P - nS.P) * 0.5f;
             float u = cur.U - dPdx * PGF_SCALE * dt;
             float v = cur.V - dPdy * PGF_SCALE * dt;
-            float turn = f * CORIOLIS_SCALE * dt;
-            float cosTurn = std::cos(turn), sinTurn = std::sin(turn);
-            float damp = 1.0f - FRICTION * dt;
             float newU = ( u * cosTurn + v * sinTurn) * damp;
             float newV = (-u * sinTurn + v * cosTurn) * damp;
 
