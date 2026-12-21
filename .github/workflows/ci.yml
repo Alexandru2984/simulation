@@ -29,7 +29,7 @@ jobs:
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Trust the workspace (CMake reads the commit SHA)
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -44,7 +44,7 @@ jobs:
         run: make backend-test BUILD_JOBS=4
 
       - name: Upload backend binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-binary
           path: .tmp/backend-build/weather_backend
@@ -61,7 +61,7 @@ jobs:
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install backend dependencies
         run: scripts/ci/install-deps.sh
@@ -86,10 +86,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -114,7 +114,7 @@ jobs:
         run: make frontend-budget
 
       - name: Upload frontend build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-dist
           path: .tmp/frontend-dist
@@ -135,26 +135,26 @@ jobs:
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install runtime dependencies and nginx
         run: scripts/ci/install-deps.sh --e2e
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: e2e/package-lock.json
 
       - name: Download backend binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: backend-binary
           path: .tmp/e2e/bin
 
       - name: Download frontend build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frontend-dist
           path: .tmp/e2e/dist
@@ -173,7 +173,7 @@ jobs:
 
       - name: Upload test report and stack logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-report
           path: |
