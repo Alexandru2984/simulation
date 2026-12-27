@@ -9,8 +9,8 @@ StartLimitBurst=10
 [Service]
 Type=notify
 WatchdogSec=30
-User=micu
-Group=micu
+User=svc-simulation
+Group=svc-simulation
 WorkingDirectory=/srv/canary/simulation.micutu.com/project/backend/build
 EnvironmentFile=/etc/simulation/simulation.env
 Environment=SIM_ALLOWED_ORIGIN=https://simulation.micutu.com
@@ -53,3 +53,6 @@ LimitNOFILE=4096
 
 [Install]
 WantedBy=multi-user.target
+
+[Service]
+ProtectHome=yes
