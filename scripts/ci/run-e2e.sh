@@ -57,6 +57,7 @@ render_vhost() {
         -e "s#root /srv/canary/simulation.micutu.com/project/frontend/dist;#root ${dist};#" \
         -e "s#/etc/nginx/snippets/#${repo_root}/deploy/nginx/snippets/#g" \
         -e "s#/var/log/nginx/simulation-canary#${work}/nginx/logs/sim#g" \
+        -e "s#/var/log/nginx/vhost-access#${work}/nginx/logs/vhost-access#g" \
         -e "s#127.0.0.1:8094#127.0.0.1:${backend_port}#g" \
         -e 's#rate=[0-9]*r/m#rate=6000r/m#g'
 }
@@ -111,6 +112,9 @@ http {
     # Production defines this map from Cloudflare's ranges
     # (/etc/nginx/conf.d/cloudflare-origin-guard.conf); here only loopback is "Cloudflare".
     geo \$remote_addr \$from_cloudflare_origin { default 0; 127.0.0.1 1; }
+    # Production defines these private log formats in /etc/nginx/nginx.conf.
+    log_format combined_private '\$remote_addr [\$time_local] "\$request_method \$uri" \$status';
+    log_format vhost_extended '\$remote_addr [\$time_local] "\$request_method \$uri" \$status host="\$host"';
     include ${work}/nginx/vhost.conf;
 }
 EOF
